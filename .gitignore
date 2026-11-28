@@ -1,0 +1,33 @@
+build/
+.vs/
+out/
+*.user
+*.suo
+*.pdb
+*.ilk
+*.obj
+*.exe
+*.dll
+*.lib
+*.exp
+
+# 巡场渲染与调试输出
+shots_test/
+shots_dbg/
+shots_mat/
+shots_ok/
+shots_v2/
+screenshots/*.png
+
+# 文档构建中间产物
+docs/_build/
+
+# 第三方库里与构建无关的文档/示例/测试
+third_party/glfw/docs/
+third_party/glfw/examples/
+third_party/glfw/tests/
+third_party/glm/doc/
+
+# 系统文件
+Thumbs.db
+.DS_Store
