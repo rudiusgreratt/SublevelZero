@@ -50,6 +50,14 @@ public:
     int  height() const { return height_; }
     int  drawCalls() const { return drawCalls_; }
 
+    // 主题：0 = 后室（默认），1 = 密林
+    void setTheme(int t) { theme_ = t; }
+    int  theme() const { return theme_; }
+
+    // 动态分辨率：场景以 renderScale 倍渲染，再在后期的全屏三角里线性放大
+    void  setRenderScale(float s);
+    float renderScale() const { return renderScale_; }
+
 private:
     void createFontTexture();
     void createTargets(int w, int h);
@@ -85,6 +93,9 @@ private:
     std::vector<UiVertex> uiVerts_;
 
     int width_ = 0, height_ = 0;
+    int sceneW_ = 0, sceneH_ = 0;      // 实际渲染尺寸（动态分辨率）
+    float renderScale_ = 1.0f;
+    int theme_ = 0;
     int drawCalls_ = 0;
     int debugMode_ = 0;   // 环境变量 SZ_DEBUG=1 时按材质着色，便于排查几何
     bool ready_ = false;

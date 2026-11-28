@@ -1,13 +1,15 @@
 # Sublevel Zero（分层零点）
 
-一个用 **C++17 + OpenGL 3.3 Core + GLAD + GLFW + GLM** 从零写成的第一人称低恐后室场景。
+一个用 **C++17 + OpenGL 3.3 Core + GLAD + GLFW + GLM** 从零写成的第一人称低恐密林场景
+（后室的森林变体，按 F2 可切回原始的后室黄）。
 没有引擎、没有模型加载库、没有图片、没有贴图、没有字体文件、没有音频：
 **所有几何由代码生成，所有材质在着色器里算出来，每一次启动的布局都不一样。**
 
-> A first-person, low-fear Backrooms walk built from scratch on OpenGL 3.3 Core.
-> No engine, no model loader, no image assets: geometry is generated in code,
-> materials are computed procedurally in the fragment shader, and every launch
-> produces a different layout.
+> A first-person, low-fear forest corridor built from scratch on OpenGL 3.3 Core —
+> a Backrooms layout re-skinned as an overgrown, leaf-eaten space (F2 toggles the
+> original yellow Backrooms look). No engine, no model loader, no image assets:
+> geometry is generated in code, materials are computed procedurally in the
+> fragment shader, and every launch produces a different layout.
 
 ![入口走廊](docs/images/01_entrance.jpg)
 
@@ -18,14 +20,19 @@
 - **连续高度场**：每段分配层高增量并在段内插值，产生下坡、上坡与平地；
   节点高度 + 双线性插值，地面连续无台阶，坡度约 22°。
 - **连通性由构造保证**：生成后从中心 BFS，不可达格直接封死。
-- **零资产材质**：墙纸条带 / 水渍 / 霉斑 / 贴脚线、地毯纤维与污渍、吊顶矿棉板网格、灯管自发光、
-  木器年轮，全部由哈希、值噪声与周期函数在 `world.frag` 里计算。
+- **零资产材质（密林）**：落叶与湿土、藤茎与成片叶簇、树冠缝隙的漏光、树皮的竖向沟槽与苔，
+  全部由哈希、值噪声与“叶片格”函数在 `world.frag` 里计算；叶片格把 uv 切格、每格放一片随机旋转压扁的椭圆叶，
+  格坐标先用噪声扰动以避免点阵感。
+- **两套主题**：`--theme forest|backrooms` 决定默认主题，运行时 F2 切换；两套共用同一份几何与灯光，
+  只在着色器里换材质与环境参数。树干/根部在切回后室时由 `discard` 隐藏。
 - **灯光**：每 3 格一盏吸顶灯板（12% 坏灯、24% 接触不良），最深层一盏暗红应急灯；
-  逐盏点光源 + 1/(1+d²) 衰减，每帧只送最近 16 盏进着色器；灯板亮度与照亮的光用同一个闪烁公式。
-- **雾**：指数平方距离雾，基色取墙纸色，可视距离 25–35 米。
-- **HDR 后期链**：RGBA16F → 亮部提取 → 分离高斯泛光 → 色散 → ACES → 暖色调 → 暗角 → 颗粒。
+  逐盏点光源 + 1/(1+d²) 衰减，每帧只送最近 12 盏进着色器；灯板亮度与照亮的光用同一个闪烁公式。
+- **雾**：指数平方距离雾，颜色随主题（密林灰绿 / 后室暖黄），可视距离 25–35 米。
+- **HDR 后期链**：RGBA16F → 亮部提取 → 分离高斯泛光 → 色散 → ACES → 主题调色 → 暗角 → 颗粒。
 - **零字体 HUD**：5×7 点阵字形以内嵌图集绘制；左上角 FPS / POS / SEED / LVL / CORR / BRANCH
-  （0.25 s 刷新），标题栏 0.4 s 刷新，右上角俯视小地图（按层高填色 + 朝向三角）。
+  （0.25 s 刷新），标题栏 0.4 s 刷新（含主题名与 `RES n%`），右上角俯视小地图（按层高填色 + 朝向三角）。
+- **鼠标跟手**：启用 GLFW 原生鼠标（`GLFW_RAW_MOUSE_MOTION`），绕开系统指针加速；
+  灵敏度默认 0.16 °/px（`--sens` 可调），并带自适应分辨率（低于 50 fps 自动降到最低 55%，回升后恢复）。
 - **碰撞**：X/Z 轴分离试探 + 半径 0.34 m 圆周 9 点采样，贴墙可滑行，不穿墙、不穿地、不穿顶。
 - **自研 PNG 写出**：`PngWriter.h` 用 store 模式的 deflate 块写 PNG，不依赖任何图像库。
 
@@ -49,7 +56,8 @@ cmake --build build --config Release
 | --- | --- |
 | W A S D | 移动（相对相机朝向） |
 | Shift | 加速 |
-| 鼠标 | 视角 |
+| 鼠标 | 视角（原生鼠标输入，可用 `--sens` 调灵敏度） |
+| F2 | 在“密林 / 后室”两套主题之间切换 |
 | F12 | 保存当前帧到 `screenshots/frame_%03d.png` |
 | R | 换种子重建世界 |
 | ESC | 第一次释放鼠标，第二次退出；左键重新捕获 |
@@ -57,12 +65,21 @@ cmake --build build --config Release
 ## 命令行
 
 ```bash
+# 正常启动（默认密林主题）
+SublevelZero.exe
+
+# 用原始后室主题启动
+SublevelZero.exe --theme backrooms
+
+# 调灵敏度（度/像素，默认 0.16）
+SublevelZero.exe --sens 0.2
+
 # 隐藏窗口巡场渲染，输出 8 张 1600x900 截图（用于文档配图）
-SublevelZero.exe --shots shots --seed 20261128 --size 1600x900
+SublevelZero.exe --shots shots --seed 20261128 --size 1600x900 --theme forest
 ```
 
-`--shots [dir] --seed N --size WxH`：创建隐藏窗口，走完整的渲染管线（场景 + 泛光 + 后期 + HUD + 小地图），
-把八个预设机位写成 PNG。
+`--shots [dir] --seed N --size WxH --theme forest|backrooms`：创建隐藏窗口，走完整的渲染管线
+（场景 + 泛光 + 后期 + HUD + 小地图），把八个预设机位写成 PNG。
 
 ## 目录
 

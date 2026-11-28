@@ -12,6 +12,7 @@ out/
 *.exp
 
 # 巡场渲染与调试输出
+shots_*/
 shots_test/
 shots_dbg/
 shots_mat/
@@ -31,3 +32,4 @@ third_party/glm/doc/
 # 系统文件
 Thumbs.db
 .DS_Store
+

@@ -144,7 +144,7 @@ void drawMinimap(Renderer& r, const World& world, const glm::vec3& camPos, float
 
 // --------------------------------------------------------------------------
 void drawHud(Renderer& r, const World& world, const glm::vec3& camPos, float yaw,
-             float fps, float exposureHint)
+             float fps, float exposureHint, int theme)
 {
     float s = 2.6f;
     glm::vec4 c(0.95f, 0.92f, 0.71f, 0.92f);
@@ -171,9 +171,9 @@ void drawHud(Renderer& r, const World& world, const glm::vec3& camPos, float yaw
     r.uiText("WASD MOVE   SHIFT RUN   MOUSE LOOK   F12 SHOT   R REBUILD   ESC EXIT",
              22.0f, float(r.height()) - 26.0f, 1.9f, glm::vec4(0.82f, 0.78f, 0.58f, 0.70f));
 
-    // 右下角一行小字，提示当前曝光（纯装饰，说明这是 HDR + 后期的画面）
-    char exp[48];
-    std::snprintf(exp, sizeof(exp), "HDR EXP %.2f", exposureHint);
+    // 右下角一行小字：当前主题与曝光，说明这是 HDR + 后期的画面
+    char exp[64];
+    std::snprintf(exp, sizeof(exp), "%s  EXP %.2f", theme == 0 ? "BACKROOMS" : "FOREST", exposureHint);
     float tw = r.uiTextWidth(exp, 1.5f);
     r.uiText(exp, float(r.width()) - 20.0f - tw, float(r.height()) - 22.0f, 1.5f,
              glm::vec4(0.65f, 0.62f, 0.48f, 0.55f));
@@ -214,6 +214,8 @@ int main(int argc, char** argv)
     bool        shotMode  = false;
     std::string shotDir   = "screenshots";
     int         winW = 1600, winH = 900;
+    int         theme = 1;              // 0 = 后室，1 = 密林（默认）
+    float       sens  = 0.16f;          // 度 / 像素
 
     for (int i = 1; i < argc; ++i)
     {
@@ -226,6 +228,13 @@ int main(int argc, char** argv)
         }
         else if (a == "--seed" && i + 1 < argc)
             seed = std::atoi(argv[++i]);
+        else if (a == "--theme" && i + 1 < argc)
+        {
+            std::string t = argv[++i];
+            theme = (t == "backrooms" || t == "0") ? 0 : 1;
+        }
+        else if (a == "--sens" && i + 1 < argc)
+            sens = float(atof(argv[++i]));
         else if (a == "--size" && i + 1 < argc)
         {
             std::sscanf(argv[++i], "%dx%d", &winW, &winH);
@@ -233,9 +242,11 @@ int main(int argc, char** argv)
         else if (a == "--help" || a == "-h")
         {
             std::cout << "Sublevel Zero\n"
-                         "  --seed <n>      指定随机种子\n"
-                         "  --shots [dir]   巡场截图模式（无交互，输出 8 张 PNG 后退出）\n"
-                         "  --size <WxH>    窗口尺寸，默认 1600x900\n";
+                         "  --seed <n>          指定随机种子\n"
+                         "  --theme <name>      forest（默认）| backrooms\n"
+                         "  --sens <deg/px>     鼠标灵敏度，默认 0.16\n"
+                         "  --shots [dir]       巡场截图模式（无交互，输出 8 张 PNG 后退出）\n"
+                         "  --size <WxH>        窗口尺寸，默认 1600x900\n";
             return 0;
         }
     }
@@ -285,6 +296,7 @@ int main(int argc, char** argv)
     int fbw = 0, fbh = 0;
     glfwGetFramebufferSize(window, &fbw, &fbh);
     app.renderer.resize(fbw, fbh);
+    app.renderer.setTheme(theme);
     app.renderer.uploadWorld(app.world);
     glfwSetWindowUserPointer(window, &app.renderer);
     glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
@@ -305,12 +317,12 @@ int main(int argc, char** argv)
             glm::mat4 view = app.camera.GetViewMatrix();
             glm::mat4 vp   = proj * view;
 
-            app.renderer.beginScene(glm::vec3(0.02f, 0.02f, 0.018f));
+            app.renderer.beginScene(theme == 0 ? glm::vec3(0.02f, 0.02f, 0.018f) : glm::vec3(0.008f, 0.012f, 0.008f));
             app.renderer.drawWorld(app.world, vp, app.pos, 4.0, app.world.fogDensityAt(app.pos.y));
             app.renderer.endSceneAndPost(4.0, 1.30f, 0.42f, 0.042f, 0.85f);
 
             app.renderer.uiClear();
-            drawHud(app.renderer, app.world, app.pos, app.yaw, 60.0f, 1.30f);
+            drawHud(app.renderer, app.world, app.pos, app.yaw, 60.0f, 1.30f, theme);
             drawMinimap(app.renderer, app.world, app.pos, app.yaw);
             app.renderer.drawUi();
 
@@ -327,6 +339,9 @@ int main(int argc, char** argv)
 
     // ------------------------- 交互模式 -------------------------
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+    if (glfwRawMouseMotionSupported())
+        glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
+    app.camera.MouseSensitivity = sens;
     double lastMouseX = 0.0, lastMouseY = 0.0;
     glfwGetCursorPos(window, &lastMouseX, &lastMouseY);
 
@@ -334,10 +349,11 @@ int main(int argc, char** argv)
     double fpsAvg = 60.0;
     double titleTimer = 0.0;
     double hudTimer = 0.0;
+    double scaleTimer = 0.0;
     float  shownFps = 60.0f;
     float  shownX = app.pos.x, shownY = app.pos.y, shownZ = app.pos.z;
     bool   escPrev = false;
-    bool   f12Prev = false, rPrev = false;
+    bool   f12Prev = false, rPrev = false, f2Prev = false;
 
     while (!glfwWindowShouldClose(window))
     {
@@ -387,9 +403,17 @@ int main(int argc, char** argv)
         if (!app.cursorCaptured && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS)
         {
             glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+            if (glfwRawMouseMotionSupported())
+                glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
             app.cursorCaptured = true;
             glfwGetCursorPos(window, &lastMouseX, &lastMouseY);
         }
+
+        // F2 在“密林 / 后室”两种主题之间切换
+        bool f2 = glfwGetKey(window, GLFW_KEY_F2) == GLFW_PRESS;
+        if (f2 && !f2Prev)
+            app.renderer.setTheme(app.renderer.theme() == 0 ? 1 : 0);
+        f2Prev = f2;
 
         if (app.cursorCaptured)
         {
@@ -399,7 +423,8 @@ int main(int argc, char** argv)
             float dy = float(my - lastMouseY);
             lastMouseX = mx;
             lastMouseY = my;
-            if (std::abs(dx) < 200.0f && std::abs(dy) < 200.0f)
+            // 原生鼠标事件下，只有光标被窗口切换等情况才会出现巨大跳变，直接丢弃
+            if (std::abs(dx) < 1200.0f && std::abs(dy) < 1200.0f)
                 app.camera.ProcessMouseMovement(dx, dy);
         }
 
@@ -472,9 +497,28 @@ int main(int argc, char** argv)
             titleTimer = 0.0;
             char title[256];
             std::snprintf(title, sizeof(title),
-                          "Sublevel Zero  |  FPS %.0f  |  POS %.2f, %.2f, %.2f  |  SEED %d",
-                          fpsAvg, app.camera.Position.x, app.camera.Position.y, app.camera.Position.z, app.seed);
+                          "Sublevel Zero  |  %s  |  FPS %.0f  |  POS %.2f, %.2f, %.2f  |  SEED %d  |  RES %d%%",
+                          app.renderer.theme() == 0 ? "BACKROOMS" : "FOREST",
+                          fpsAvg, app.camera.Position.x, app.camera.Position.y, app.camera.Position.z, app.seed,
+                          int(app.renderer.renderScale() * 100.0f + 0.5f));
             glfwSetWindowTitle(window, title);
+        }
+
+        // ---- 动态分辨率：掉帧就降内部分辨率，缓过来再慢慢升回去 ----
+        scaleTimer += dt;
+        if (scaleTimer > 0.7)
+        {
+            float rs = app.renderer.renderScale();
+            if (fpsAvg < 50.0 && rs > 0.55f)
+            {
+                app.renderer.setRenderScale(rs - 0.06f);
+                scaleTimer = 0.0;
+            }
+            else if (fpsAvg > 57.5 && rs < 1.0f)
+            {
+                app.renderer.setRenderScale(rs + 0.03f);
+                scaleTimer = 0.0;
+            }
         }
 
         // ---- 渲染 ----
@@ -488,12 +532,14 @@ int main(int argc, char** argv)
         glm::mat4 vp   = proj * view;
 
         float fog = app.world.fogDensityAt(app.camera.Position.y);
-        app.renderer.beginScene(glm::vec3(0.015f, 0.015f, 0.013f));
+        glm::vec3 clearCol = (app.renderer.theme() == 0) ? glm::vec3(0.015f, 0.015f, 0.013f)
+                                                         : glm::vec3(0.006f, 0.010f, 0.007f);
+        app.renderer.beginScene(clearCol);
         app.renderer.drawWorld(app.world, vp, app.camera.Position, now, fog);
         app.renderer.endSceneAndPost(now, 1.30f, 0.42f, 0.042f, 0.85f);
 
         app.renderer.uiClear();
-        drawHud(app.renderer, app.world, glm::vec3(shownX, shownY, shownZ), app.camera.Yaw, shownFps, 1.30f);
+        drawHud(app.renderer, app.world, glm::vec3(shownX, shownY, shownZ), app.camera.Yaw, shownFps, 1.30f, app.renderer.theme());
         drawMinimap(app.renderer, app.world, app.camera.Position, app.camera.Yaw);
         app.renderer.drawUi();
 

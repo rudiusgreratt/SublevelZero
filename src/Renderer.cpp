@@ -169,10 +169,13 @@ void Renderer::createTargets(int w, int h)
         return;
     destroyTargets();
 
-    sceneColor_ = makeTexture(w, h, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, true);
+    sceneW_ = std::max(1, int(w * renderScale_));
+    sceneH_ = std::max(1, int(h * renderScale_));
+
+    sceneColor_ = makeTexture(sceneW_, sceneH_, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, true);
     glGenRenderbuffers(1, &sceneDepth_);
     glBindRenderbuffer(GL_RENDERBUFFER, sceneDepth_);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, sceneW_, sceneH_);
 
     glGenFramebuffers(1, &sceneFBO_);
     glBindFramebuffer(GL_FRAMEBUFFER, sceneFBO_);
@@ -181,8 +184,8 @@ void Renderer::createTargets(int w, int h)
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         std::cerr << "[Renderer] scene FBO incomplete\n";
 
-    bloomW_ = std::max(1, w / 4);
-    bloomH_ = std::max(1, h / 4);
+    bloomW_ = std::max(1, sceneW_ / 4);
+    bloomH_ = std::max(1, sceneH_ / 4);
     for (int i = 0; i < 2; ++i)
     {
         bloomTex_[i] = makeTexture(bloomW_, bloomH_, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, true);
@@ -202,6 +205,16 @@ void Renderer::resize(int w, int h)
     createTargets(w, h);
 }
 
+void Renderer::setRenderScale(float s)
+{
+    s = std::min(1.0f, std::max(0.5f, s));
+    if (std::abs(s - renderScale_) < 0.004f)
+        return;
+    renderScale_ = s;
+    if (width_ > 0 && height_ > 0)
+        createTargets(width_, height_);
+}
+
 void Renderer::uploadWorld(const World& world)
 {
     worldCount_ = (GLsizei)world.mesh().size();
@@ -213,7 +226,7 @@ void Renderer::uploadWorld(const World& world)
 void Renderer::beginScene(const glm::vec3& clearColor)
 {
     glBindFramebuffer(GL_FRAMEBUFFER, sceneFBO_);
-    glViewport(0, 0, width_, height_);
+    glViewport(0, 0, sceneW_, sceneH_);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     glClearColor(clearColor.r, clearColor.g, clearColor.b, 1.0f);
@@ -230,11 +243,22 @@ void Renderer::drawWorld(const World& world, const glm::mat4& viewProj,
     worldShader_->setMat4("uViewProj", viewProj);
     worldShader_->setVec3("uCamPos", camPos);
     worldShader_->setFloat("uTime", float(time));
-    worldShader_->setFloat("uAmbient", 0.145f);
     worldShader_->setFloat("uFogDensity", fogDensity);
+    worldShader_->setInt("uTheme", theme_);
 
     float baseFog = std::min(0.36f, 0.02f + fogDensity * 2.0f);
-    worldShader_->setVec3("uFogColor", glm::vec3(baseFog * 0.98f, baseFog * 0.94f, baseFog * 0.80f));
+    if (theme_ == 0)
+    {
+        worldShader_->setFloat("uAmbient", 0.145f);
+        worldShader_->setVec3("uAmbTint", glm::vec3(0.86f, 0.84f, 0.76f));
+        worldShader_->setVec3("uFogColor", glm::vec3(baseFog * 0.98f, baseFog * 0.94f, baseFog * 0.80f));
+    }
+    else
+    {
+        worldShader_->setFloat("uAmbient", 0.360f);
+        worldShader_->setVec3("uAmbTint", glm::vec3(0.62f, 0.70f, 0.56f));
+        worldShader_->setVec3("uFogColor", glm::vec3(baseFog * 0.60f, baseFog * 0.70f, baseFog * 0.50f));
+    }
     worldShader_->setInt("uDebugMode", debugMode_);
 
     // 只把离相机最近的若干盏灯送进 shader（点光源按距离衰减）
@@ -250,7 +274,7 @@ void Renderer::drawWorld(const World& world, const glm::mat4& viewProj,
     }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
 
-    const int kMax = 16;
+    const int kMax = 12;
     int count = std::min<int>(kMax, (int)cands.size());
     float posArr[kMax * 3], colArr[kMax * 3], intArr[kMax], radArr[kMax];
     for (int i = 0; i < count; ++i)
@@ -293,7 +317,7 @@ void Renderer::endSceneAndPost(double time, float exposure, float bloomAmount, f
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, sceneColor_);
     blurShader_->setInt("uSource", 0);
-    blurShader_->setVec2("uTexel", glm::vec2(1.0f / width_, 1.0f / height_));
+    blurShader_->setVec2("uTexel", glm::vec2(1.0f / sceneW_, 1.0f / sceneH_));
     blurShader_->setVec2("uDir", glm::vec2(1.0f, 0.0f));
     blurShader_->setInt("uMode", 0);
     blurShader_->setFloat("uThreshold", 0.78f);

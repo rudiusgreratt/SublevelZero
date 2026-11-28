@@ -25,6 +25,8 @@ uniform vec3  uLightColor[16];
 uniform float uLightInt[16];
 uniform float uLightRadius[16];
 uniform int   uDebugMode;   // 调试：按材质着色（默认 0 关闭）
+uniform int   uTheme;       // 0 = 后室，1 = 密林
+uniform vec3  uAmbTint;     // 环境光色调（随主题切换）
 
 // ----------------------------- noise -----------------------------
 float hash21(vec2 p)
@@ -157,17 +159,187 @@ vec3 matDark(vec2 uv)
     return vec3(0.045, 0.045, 0.050) * (0.88 + 0.12 * vnoise(uv * 18.0));
 }
 
+// ------------------------ 密林主题的四种材质 ----------------------
+// 叶簇：把 uv 切成网格，每格里放一片随机旋转、压扁的椭圆叶。
+// 先用噪声扰动格坐标，避免出现规则的点阵感。
+vec4 leafCell(vec2 p, float scale, float seed, vec3 colA, vec3 colB)
+{
+    vec2 g = p * scale + seed;
+    g += (vec2(vnoise(g * 0.8 + 5.0), vnoise(g * 0.8 + 17.0)) - 0.5) * 0.45;
+    vec2 id = floor(g);
+    vec2 f  = fract(g) - 0.5;
+    float r1 = hash21(id + seed);
+    float r2 = hash21(id + seed + 3.7);
+    float r3 = hash21(id + seed + 9.1);
+    float a  = r3 * 6.2831;
+    float cs = cos(a), sn = sin(a);
+    vec2  d  = vec2(f.x * cs - f.y * sn, f.x * sn + f.y * cs);
+    d.x *= 1.85;
+    d.y *= 1.15;
+    float len  = length(d);
+    float mask = smoothstep(0.40, 0.345, len);
+    vec3  col  = mix(colA, colB, r2) * (0.80 + 0.45 * r1);
+    // 叶片中间受光、边缘压暗，叠起来才有层次
+    col *= 0.55 + 0.62 * (1.0 - smoothstep(0.0, 0.40, len));
+    return vec4(col, mask);
+}
+
+vec3 matForestFloor(vec2 uv)
+{
+    // 湿土 + 两层落叶 + 苔藓斑块
+    vec2  p = uv;
+    float soil  = fbm(p * 0.60 + 3.2);
+    float dampN = fbm(p * 1.10 + 21.0);
+    vec3  soilCol = mix(vec3(0.088, 0.064, 0.036), vec3(0.036, 0.035, 0.023),
+                        smoothstep(0.40, 0.78, dampN));
+    soilCol *= 0.70 + 0.62 * soil;
+
+    // 落叶成堆：用低频噪声控制覆盖密度，避免均匀撒点
+    float cover = smoothstep(0.28, 0.72, fbm(p * 0.75 + 41.0));
+    vec4 l1 = leafCell(p, 3.0, 1.0, vec3(0.225, 0.150, 0.055), vec3(0.098, 0.105, 0.046));
+    vec4 l2 = leafCell(p + 7.7, 5.5, 2.0, vec3(0.170, 0.132, 0.050), vec3(0.082, 0.115, 0.048));
+    vec4 l3 = leafCell(p + 2.2, 11.0, 3.0, vec3(0.130, 0.098, 0.048), vec3(0.060, 0.080, 0.040));
+    vec3 col = mix(soilCol, l1.rgb, l1.a * (0.35 + 0.55 * cover));
+    col = mix(col, l2.rgb, l2.a * (0.25 + 0.45 * cover));
+    col = mix(col, l3.rgb, l3.a * 0.35);
+
+    float moss = smoothstep(0.58, 0.86, fbm(p * 0.9 + 31.0));
+    col = mix(col, vec3(0.070, 0.125, 0.046) * (0.75 + 0.5 * vnoise(p * 22.0)), moss * 0.6);
+
+    // 断枝：细长的暗色条
+    float twig = smoothstep(0.012, 0.002, abs(fract(p.y * 7.0 + fbm(p * 3.0) * 2.0) - 0.5) - 0.44);
+    col = mix(col, vec3(0.070, 0.055, 0.032), twig * 0.5);
+
+    col += (vnoise(p * 60.0) - 0.5) * 0.020;
+    return col * 1.55;
+}
+
+vec3 matCanopy(vec2 uv, out float glow)
+{
+    // 头顶的树冠：层层叠叠的暗叶，只在极少数窄缝里漏下雾光
+    vec2 p = uv;
+    vec4 c1 = leafCell(p, 0.95, 3.0, vec3(0.022, 0.038, 0.020), vec3(0.008, 0.016, 0.010));
+    vec4 c2 = leafCell(p + 3.3, 1.85, 4.0, vec3(0.030, 0.050, 0.026), vec3(0.012, 0.022, 0.014));
+    vec4 c3 = leafCell(p + 6.1, 3.40, 8.0, vec3(0.045, 0.064, 0.030), vec3(0.018, 0.026, 0.014));
+    vec3 col = vec3(0.006, 0.010, 0.007);
+    col = mix(col, c1.rgb, c1.a);
+    col = mix(col, c2.rgb, c2.a * 0.90);
+    col = mix(col, c3.rgb, c3.a * 0.60);
+
+    float ridge = fbm(p * 1.35 + 8.0);
+    float seam  = smoothstep(0.030, 0.0, abs(fract(p.x * 0.55 + ridge * 1.2) - 0.5) - 0.44);
+    float gap   = seam * smoothstep(0.62, 0.82, ridge) * smoothstep(0.30, 0.65, vnoise(p * 3.2 + 4.0));
+    col  = mix(col, vec3(0.26, 0.31, 0.22), gap);
+    glow = gap * 0.30;
+    return col * 1.85;
+}
+
+vec3 matFoliageWall(vec2 uv)
+{
+    // 被植被吃掉的墙：深绿底 + 竖向藤茎 + 成片叶簇 + 底部苔藓
+    float s = uv.x, h = uv.y;
+    vec3  base = vec3(0.012, 0.018, 0.012);
+    base *= 0.65 + 0.55 * fbm(vec2(s * 1.1, h * 1.3) + 2.0);
+
+    // 三根贴墙藤茎，随高度轻微摆动
+    float stems = 0.0;
+    for (int i = 0; i < 3; ++i)
+    {
+        float fi = float(i);
+        float sx = 0.55 + fi * 1.15 + 0.26 * sin(h * 0.85 + fi * 1.9);
+        stems = max(stems, smoothstep(0.048, 0.004, abs(s - sx)));
+    }
+    vec3 stemCol = vec3(0.070, 0.060, 0.036) * (0.75 + 0.5 * vnoise(vec2(s * 40.0, h * 3.0)));
+    base = mix(base, stemCol, stems * 0.85);
+
+    // 叶簇只长在少数斑块上
+    float clump = smoothstep(0.28, 0.70, fbm(vec2(s * 0.85, h * 0.60) + 7.0));
+    vec4 l1 = leafCell(vec2(s, h), 1.25, 5.0, vec3(0.042, 0.072, 0.028), vec3(0.016, 0.030, 0.016));
+    vec4 l2 = leafCell(vec2(s * 1.05, h * 0.95) + 9.1, 2.30, 6.0, vec3(0.075, 0.105, 0.042), vec3(0.028, 0.050, 0.022));
+    vec4 l3 = leafCell(vec2(s * 0.7, h * 0.7) + 13.3, 4.10, 7.0, vec3(0.100, 0.130, 0.050), vec3(0.040, 0.070, 0.030));
+    base = mix(base, l1.rgb, l1.a * (0.50 + 0.45  * clump));
+    base = mix(base, l2.rgb, l2.a  * clump * 0.85);
+    base = mix(base, l3.rgb, l3.a  * clump * 0.40);
+
+    // 稀疏垂藤
+    float vx   = s * 1.6 + 0.50 * sin(h * 1.2 + s * 0.7);
+    float band = abs(fract(vx) - 0.5);
+    float vine = smoothstep(0.030, 0.006, band) * smoothstep(0.45, 0.85, fbm(vec2(s * 2.0, h * 0.4) + 21.0));
+    base = mix(base, vec3(0.052, 0.072, 0.030), vine * 0.70);
+
+    float bottom = smoothstep(0.9, 0.0, h);
+    base = mix(base, vec3(0.030, 0.048, 0.022), bottom * 0.45);
+    float top = smoothstep(1.8, 3.35, h);
+    base *= 0.82 + 0.65 * top;
+    return base * 1.85;
+}
+
+vec3 matBark(vec2 uv)
+{
+    // 树皮：深褐底，竖向沟槽带断口，潮湿处爬苔
+    float s = uv.x, h = uv.y;
+    float ridgeN = fbm(vec2(s * 16.0, h * 1.6));
+    float ridge  = 0.5 + 0.5 * sin(s * 21.0 + ridgeN * 9.0 + h * 1.2);
+    ridge = smoothstep(0.15, 0.95, ridge);
+    vec3  col = mix(vec3(0.040, 0.030, 0.021), vec3(0.105, 0.078, 0.050), ridge);
+    col *= 0.72 + 0.42 * fbm(vec2(s * 3.0, h * 2.6) + 4.0);
+
+    // 横向断口与裂缝
+    float crack = smoothstep(0.62, 0.92, fbm(vec2(s * 2.2, h * 9.0) + 17.0));
+    col *= 1.0 - crack * 0.55;
+
+    float moss = smoothstep(0.48, 0.85, fbm(vec2(s * 1.4, h * 0.8) + 12.0));
+    moss *= smoothstep(1.1, 0.2, h);   // 越靠近根部越多苔
+    col = mix(col, vec3(0.050, 0.095, 0.038), moss * 0.65);
+    return col * 1.70;
+}
+
 // ------------------------------ lighting -------------------------
 void main()
 {
+    // 树干只属于密林主题，切回后室时直接丢弃这部分几何
+    if (vMat > 5.5 && uTheme < 0.5)
+        discard;
+
     vec3 N = normalize(vNrm);
     vec3 V = normalize(uCamPos - vPos);
 
     vec3 albedo;
     vec3 emissive = vec3(0.0);
     float gloss = 0.0;
+    float canopyGlow = 0.0;
 
-    if (vMat < 0.5)            // carpet
+    if (uTheme > 0.5)
+    {
+        // 密林主题：地面落叶、头顶树冠、被植被吞掉的墙、树皮
+        if (vMat < 0.5)
+            albedo = matForestFloor(vUV);
+        else if (vMat < 1.5)
+            albedo = matCanopy(vUV, canopyGlow);
+        else if (vMat < 2.5)
+            albedo = matFoliageWall(vUV);
+        else if (vMat < 3.5)
+        {
+            albedo   = vec3(0.34, 0.30, 0.22);
+            emissive = matLamp(vUV, vAux) * vec3(0.86, 0.72, 0.48);   // 林间作业灯，比后室略暗仍能压住画面
+        }
+        else if (vMat < 4.5)
+        {
+            albedo = matWood(vUV) * 0.8;
+            gloss  = 0.18;
+        }
+        else if (vMat < 5.5)
+        {
+            albedo = matDark(vUV);
+            gloss  = 0.45;
+        }
+        else
+        {
+            albedo = matBark(vUV);
+            gloss  = 0.10;
+        }
+    }
+    else if (vMat < 0.5)       // carpet
     {
         albedo = matCarpet(vUV);
         gloss  = 0.12 + 0.35 * smoothstep(0.55, 0.9, fbm(vUV * 1.15 + 13.7));
@@ -197,10 +369,12 @@ void main()
     }
 
     // 环境：顶亮底暗的半球形常量项
-    vec3 ambient = vec3(0.86, 0.84, 0.76) * uAmbient * (0.78 + 0.42 * max(N.y, 0.0));
+    vec3 ambient = uAmbTint * uAmbient * (0.78 + 0.42 * max(N.y, 0.0));
     vec3 lit = albedo * ambient;
     // 恒定地面反弹项（非常弱，只为托住暗部）
     lit += albedo * vec3(0.055, 0.048, 0.034);
+    // 树冠缝隙里漏下来的天光
+    lit += vec3(0.42, 0.50, 0.34) * canopyGlow * 0.55;
 
     for (int i = 0; i < 16; ++i)
     {
@@ -254,3 +428,8 @@ void main()
 
     FragColor = vec4(col, 1.0);
 }
+
+
+
+
+

@@ -578,8 +578,8 @@ void World::placeLamps()
             LampInfo& L = lamps_[best];
             L.state     = 3;
             L.color     = glm::vec3(1.0f, 0.20f, 0.14f);
-            L.intensity = 2.6f;
-            L.radius    = 12.0f;
+            L.intensity = 3.6f;
+            L.radius    = 14.0f;
         }
     }
 
@@ -825,6 +825,36 @@ void World::buildMesh()
             }
         }
 
+    // ---- 密林主题：贴墙的树干（半嵌进墙里，外露约 0.16 米，不挡行走） ----
+    for (int iz = 1; iz < cellsZ - 1; ++iz)
+        for (int ix = 1; ix < cellsX - 1; ++ix)
+        {
+            if (!isOpen(ix, iz))
+                continue;
+            glm::vec2 c  = cellCenter(ix, iz);
+            float     fl = float(level_[idx(ix, iz)]) * LEVEL_H;
+            for (int d = 0; d < 4; ++d)
+            {
+                if (isOpen(ix + DIR_X[d], iz + DIR_Z[d]))
+                    continue;
+                if (rndf() > 0.50f)
+                    continue;
+                // 沿墙切向偏移，避开正中的门洞
+                float tx  = float(DIR_Z[d]), tz = -float(DIR_X[d]);
+                float off = (rndf() < 0.5f ? -1.0f : 1.0f) * CELL * 0.30f;
+                float cx  = c.x + float(DIR_X[d]) * (CELL * 0.5f + 0.02f) + tx * off;
+                float cz  = c.y + float(DIR_Z[d]) * (CELL * 0.5f + 0.02f) + tz * off;
+                float yaw = 0.785f + rndf() * 0.35f;
+                // 半嵌在墙里：外露 0.22 米，小于碰撞半径 0.34，不会被镜头切穿
+                addBox(glm::vec3(cx, fl + CEIL_H * 0.5f, cz),
+                       glm::vec3(0.24f, CEIL_H * 0.5f + 0.02f, 0.24f), yaw, 6.0f, 6.0f, 1.0f);
+
+                // 树干根部的隆起（低于膝盖、外露 0.18 米，镜头贴不到）
+                addBox(glm::vec3(cx, fl + 0.22f, cz),
+                       glm::vec3(0.36f, 0.22f, 0.36f), yaw, 6.0f, 6.0f, 1.0f);
+            }
+        }
+
     // ---- 荧光灯板 ----
     for (const LampInfo& L : lamps_)
     {
@@ -927,7 +957,7 @@ void World::buildSpots()
     // 1) 起点：正对最长的一条走廊
     {
         glm::ivec2 s(cellsX / 2, cellsZ / 2);
-        addSpot("01_entrance", "起点：单色黄走廊的入口", s.x, s.y, spawnYaw_, -0.03f);
+        addSpot("01_entrance", "起点：走廊的入口，只有一排灯在头顶", s.x, s.y, spawnYaw_, -0.03f);
     }
 
     // 2) 最长主走廊的中段
@@ -982,7 +1012,7 @@ void World::buildSpots()
                     continue;
                 if (level_[idx(nx, nz)] - level_[idx(ix, iz)] == 1 && spots_.size() == 3)
                 {
-                    addSpot("04_ramp_up", "上行坡道：抬高的天花板", ix, iz,
+                    addSpot("04_ramp_up", "上行坡道：被抬高的树冠", ix, iz,
                             yawTo(float(DIR_X[d]), float(DIR_Z[d])), 0.12f);
                     break;
                 }
@@ -1055,7 +1085,7 @@ void World::buildSpots()
             // 后退几格，让红灯成为雾中的一个点
             for (int d = 0; d < 4; ++d)
             {
-                int px = rookX - DIR_X[d] * 3, pz = rookZ - DIR_Z[d] * 3;
+                int px = rookX - DIR_X[d] * 2, pz = rookZ - DIR_Z[d] * 2;
                 if (isOpen(px, pz))
                 {
                     spots_.back().pos = glm::vec3(cellCenter(px, pz).x,
@@ -1154,3 +1184,5 @@ float World::fogDensityAt(float camY) const
         return fogDensity_ + 0.014f;
     return fogDensity_;
 }
+
+
