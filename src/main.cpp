@@ -509,7 +509,7 @@ int main(int argc, char** argv)
         if (scaleTimer > 0.7)
         {
             float rs = app.renderer.renderScale();
-            if (fpsAvg < 50.0 && rs > 0.55f)
+            if (fpsAvg < 50.0 && rs > 0.70f)
             {
                 app.renderer.setRenderScale(rs - 0.06f);
                 scaleTimer = 0.0;

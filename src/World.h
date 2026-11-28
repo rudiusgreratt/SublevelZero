@@ -72,6 +72,9 @@ public:
     const std::vector<WorldVertex>& mesh() const { return vertices_; }
     const std::vector<LampInfo>&    lamps() const { return lamps_; }
     const std::vector<TourSpot>&    spots() const { return spots_; }
+    // 光柱（附加混合）在世界网格中的起始顶点下标，-1 表示没有光柱
+    int shaftVertStart() const { return shaftStart_; }
+    int shaftVertCount() const { return shaftStart_ < 0 ? 0 : (int)vertices_.size() - shaftStart_; }
     glm::vec3 spawnPos() const { return spawnPos_; }
     float     spawnYaw() const { return spawnYaw_; }
 
@@ -102,6 +105,7 @@ private:
     glm::vec3 spawnPos_ = glm::vec3(0.0f);
     float     spawnYaw_ = 0.0f;
     int corridorCount_ = 0, branchCount_ = 0, openCount_ = 0;
+    int shaftStart_ = -1;
     int minLevel_ = 0, maxLevel_ = 0;
     float fogDensity_ = 0.052f;
 

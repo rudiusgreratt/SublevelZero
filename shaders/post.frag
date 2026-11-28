@@ -33,6 +33,14 @@ void main()
 
     hdr += texture(uBloom, uv).rgb * uBloomAmount;
 
+    // 轻锐化（4 邻域反锐化）：让叶缘、藤条与树皮沟槽更清楚一点
+    vec2 texel = 1.0 / max(uRes, vec2(1.0));
+    vec3 nb = (texture(uScene, uv + vec2(texel.x, 0.0)).rgb
+             + texture(uScene, uv - vec2(texel.x, 0.0)).rgb
+             + texture(uScene, uv + vec2(0.0, texel.y)).rgb
+             + texture(uScene, uv - vec2(0.0, texel.y)).rgb) * 0.25;
+    hdr += (hdr - nb - texture(uBloom, uv).rgb * uBloomAmount) * 0.20;
+
     // 曝光 + ACES 近似
     vec3 c = hdr * uExposure;
     c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);

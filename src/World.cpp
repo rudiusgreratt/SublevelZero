@@ -855,6 +855,64 @@ void World::buildMesh()
             }
         }
 
+    // ---- 阳光光柱：从树冠缝里斜插下来的两道交叉薄片（附加混合，单列绘制） ----
+    shaftStart_ = (int)vertices_.size();
+    for (int iz = 1; iz < cellsZ - 1; ++iz)
+        for (int ix = 1; ix < cellsX - 1; ++ix)
+        {
+            if (!isOpen(ix, iz))
+                continue;
+            if (rndf() > 0.34f)
+                continue;
+            glm::vec2 c = cellCenter(ix, iz);
+            float x = c.x + (rndf() - 0.5f) * CELL * 0.42f;
+            float z = c.y + (rndf() - 0.5f) * CELL * 0.42f;
+            float y0 = floorHeightAt(x, z) + 0.02f;
+            float y1 = ceilingHeightAt(x, z) - 0.04f;
+            float w  = 0.58f + rndf() * 0.36f;
+            glm::vec3 sun(0.22f, 1.0f, 0.14f);   // 光柱朝太阳方向轻微倾斜
+            glm::normalize(sun);
+            float tilt = 1.35f;
+            glm::vec3 off = sun * tilt;          // 顶部相对底部的水平偏移
+            // 面 A（法线沿 Z）
+            addQuad(glm::vec3(x - w, y0, z), glm::vec3(x + w, y0, z),
+                    glm::vec3(x + w + off.x, y1, z + off.z), glm::vec3(x - w + off.x, y1, z + off.z),
+                    glm::vec3(0.0f, 0.0f, 1.0f),
+                    glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 0.0f), glm::vec2(1.0f, 1.0f), glm::vec2(0.0f, 1.0f),
+                    7.0f, 0.0f);
+            // 面 B（法线沿 X）
+            addQuad(glm::vec3(x, y0, z - w), glm::vec3(x, y0, z + w),
+                    glm::vec3(x + off.x, y1, z + w + off.z), glm::vec3(x + off.x, y1, z - w + off.z),
+                    glm::vec3(1.0f, 0.0f, 0.0f),
+                    glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 0.0f), glm::vec2(1.0f, 1.0f), glm::vec2(0.0f, 1.0f),
+                    7.0f, 1.0f);
+            // 面 C（法线沿斜对角，保证任何视角都能看到一片）
+            glm::vec3 dxz = glm::normalize(glm::vec3(0.7071f, 0.0f, 0.7071f));
+            glm::vec3 pxz = glm::normalize(glm::vec3(0.7071f, 0.0f, -0.7071f));
+            addQuad(glm::vec3(x, y0, z) - dxz * w, glm::vec3(x, y0, z) + dxz * w,
+                    glm::vec3(x, y1, z) + dxz * w + off, glm::vec3(x, y1, z) - dxz * w + off,
+                    pxz, glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 0.0f), glm::vec2(1.0f, 1.0f), glm::vec2(0.0f, 1.0f),
+                    7.0f, 0.0f);
+            // 地面的阳光斑：光柱落地后摊开的一小片暖色。按地面高度切成 4×4 小片，
+            // 让它贴着坡道和台阶铺开，而不是一块悬空的平片被地面切掉
+            float pr = 0.95f + rndf() * 0.55f;
+            for (int gz = 0; gz < 4; ++gz)
+                for (int gx = 0; gx < 4; ++gx)
+                {
+                    float u0 = gx * 0.25f, u1 = (gx + 1) * 0.25f;
+                    float v0 = gz * 0.25f, v1 = (gz + 1) * 0.25f;
+                    float x0 = x - pr + 2.0f * pr * u0, x1 = x - pr + 2.0f * pr * u1;
+                    float z0 = z - pr + 2.0f * pr * v0, z1 = z - pr + 2.0f * pr * v1;
+                    addQuad(glm::vec3(x0, floorHeightAt(x0, z0) + 0.04f, z0),
+                            glm::vec3(x1, floorHeightAt(x1, z0) + 0.04f, z0),
+                            glm::vec3(x1, floorHeightAt(x1, z1) + 0.04f, z1),
+                            glm::vec3(x0, floorHeightAt(x0, z1) + 0.04f, z1),
+                            glm::vec3(0.0f, 1.0f, 0.0f),
+                            glm::vec2(u0, v0), glm::vec2(u1, v0), glm::vec2(u1, v1), glm::vec2(u0, v1),
+                            8.0f, 0.0f);
+                }
+        }
+
     // ---- 荧光灯板 ----
     for (const LampInfo& L : lamps_)
     {
@@ -1184,5 +1242,9 @@ float World::fogDensityAt(float camY) const
         return fogDensity_ + 0.014f;
     return fogDensity_;
 }
+
+
+
+
 
 

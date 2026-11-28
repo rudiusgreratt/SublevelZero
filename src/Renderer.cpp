@@ -260,6 +260,10 @@ void Renderer::drawWorld(const World& world, const glm::mat4& viewProj,
         worldShader_->setVec3("uFogColor", glm::vec3(baseFog * 0.60f, baseFog * 0.70f, baseFog * 0.50f));
     }
     worldShader_->setInt("uDebugMode", debugMode_);
+    // 阳光：方向指向太阳，密林从树冠缝里漏下来；后室主题把它压到 0
+    worldShader_->setVec3("uSunDir", glm::vec3(0.22f, 1.0f, 0.14f));
+    worldShader_->setVec3("uSunColor", glm::vec3(1.0f, 0.88f, 0.62f));
+    worldShader_->setFloat("uSunStrength", theme_ == 0 ? 0.0f : 1.0f);
 
     // 只把离相机最近的若干盏灯送进 shader（点光源按距离衰减）
     struct Cand { float d2; int idx; };
@@ -300,9 +304,24 @@ void Renderer::drawWorld(const World& world, const glm::mat4& viewProj,
     }
 
     glBindVertexArray(worldVAO_);
-    glDrawArrays(GL_TRIANGLES, 0, worldCount_);
-    glBindVertexArray(0);
+    int shaftStart = world.shaftVertStart();
+    int shaftCount = world.shaftVertCount();
+    int opaqueCount = (shaftStart >= 0) ? shaftStart : worldCount_;
+    glDrawArrays(GL_TRIANGLES, 0, opaqueCount);
     ++drawCalls_;
+
+    // 光柱：附加混合、不写深度，放在不透明几何之后画
+    if (shaftCount > 0)
+    {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE);
+        glDepthMask(GL_FALSE);
+        glDrawArrays(GL_TRIANGLES, shaftStart, shaftCount);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+        ++drawCalls_;
+    }
+    glBindVertexArray(0);
 }
 
 void Renderer::endSceneAndPost(double time, float exposure, float bloomAmount, float grain, float vignette)
@@ -493,3 +512,4 @@ bool Renderer::capturePng(const std::string& path)
     glReadPixels(0, 0, width_, height_, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     return minipng::writeRGBA(path, pixels.data(), width_, height_, true);
 }
+
