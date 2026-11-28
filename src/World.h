@@ -48,8 +48,8 @@ public:
     static constexpr float LEVEL_H = 1.55f;
     static constexpr float EYE_H   = 1.62f;
 
-    int cellsX = 23;
-    int cellsZ = 23;
+    int cellsX = 33;
+    int cellsZ = 33;
     int seed   = 0;
 
     void generate(int seedValue);
@@ -133,3 +133,4 @@ private:
     bool hasOpenNeighbour(int ix, int iz) const;
     int  openNeighbourCount(int ix, int iz) const;
 };
+

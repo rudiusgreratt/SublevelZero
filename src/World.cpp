@@ -163,13 +163,21 @@ void World::generate(int seedValue)
     std::vector<glm::ivec2> spineCells;
     spineCells.push_back(glm::ivec2(x, z));
 
-    int spineRuns = 6 + rnd(3); // 6..8 段主走廊
+    int spineRuns = 10 + rnd(5); // 8..11 段主走廊（33×33 的更大地块）
     for (int r = 0; r < spineRuns; ++r)
     {
-        int len = 5 + rnd(7); // 5..11 格 → 19..42m
+        int len = 10 + rnd(10); // 8..16 格 → 30..61m
         bool placed = false;
-        for (int attempt = 0; attempt < 4 && !placed; ++attempt)
+        for (int attempt = 0; attempt < 10 && !placed; ++attempt)
         {
+            if (attempt >= 4 && !spineCells.empty())
+            {
+                // 走到边界了：换一段已有走廊重新起头，让网络铺满整块地
+                glm::ivec2 b = spineCells[rnd((int)spineCells.size())];
+                x = b.x;
+                z = b.y;
+                dir = rnd(4);
+            }
             int dx = DIR_X[dir], dz = DIR_Z[dir];
             int sxp = x + dx, szp = z + dz;
             int ex = sxp + dx * (len - 1);
@@ -191,20 +199,25 @@ void World::generate(int seedValue)
         }
         if (!placed)
             continue;
-        if (rnd(100) < 45)
-            dir = (dir + (rnd(2) ? 1 : 3)) % 4; // 转弯
+        if (rnd(100) < 28)
+            dir = (dir + (rnd(2) ? 1 : 3)) % 4; // 转弯（少一些，让走廊能走得更远）
     }
 
     // ---------- 2) 支线：从主脊任意点分叉 ----------
-    int branches = 3 + rnd(3);
+    int branches = 6 + rnd(5);
     for (int b = 0; b < branches && !spineCells.empty(); ++b)
     {
         glm::ivec2 base = spineCells[rnd((int)spineCells.size())];
         int bdir = rnd(4);
-        int blen = 6 + rnd(8);
+        int blen = 9 + rnd(10);
         bool placed = false;
-        for (int attempt = 0; attempt < 4 && !placed; ++attempt)
+        for (int attempt = 0; attempt < 10 && !placed; ++attempt)
         {
+            if (attempt >= 5)
+            {
+                base = spineCells[rnd((int)spineCells.size())];
+                bdir = rnd(4);
+            }
             int dx = DIR_X[bdir], dz = DIR_Z[bdir];
             int sxp = base.x + dx, szp = base.y + dz;
             int ex = sxp + dx * (blen - 1);
@@ -266,6 +279,32 @@ void World::generate(int seedValue)
         }
     }
 
+    // ---------- 2b) 补铺：地块要足够大，就从已有走廊各处继续长出新段 ----------
+    //      （种子不同时前面几步可能走得比较挤，这一遍把开放格补到 240 个以上）
+    int guard = 0;
+    while (openCount_ < 230 && guard < 16 && !spineCells.empty())
+    {
+        ++guard;
+        bool carved = false;
+        for (int attempt = 0; attempt < 8 && !carved; ++attempt)
+        {
+            glm::ivec2 base = spineCells[rnd((int)spineCells.size())];
+            int bdir = rnd(4);
+            int blen = 8 + rnd(8);
+            int dx = DIR_X[bdir], dz = DIR_Z[bdir];
+            int sxp = base.x + dx, szp = base.y + dz;
+            int ex = sxp + dx * (blen - 1), ez = szp + dz * (blen - 1);
+            if (sxp >= 1 && szp >= 1 && ex >= 1 && ez >= 1 && ex < cellsX - 1 && ez < cellsZ - 1)
+            {
+                carveRun(sxp, szp, bdir, blen, true);
+                spineCells.push_back(glm::ivec2(ex, ez));
+                carved = true;
+                if (rnd(100) < 55)
+                    carveRoom(ex + DIR_X[bdir], ez + DIR_Z[bdir], 2 + rnd(2), 2 + rnd(2));
+            }
+        }
+    }
+
     // ---------- 3) 只保留与出生点连通的部分 ----------
     glm::ivec2 spawnCell(cellsX / 2, cellsZ / 2);
     pruneUnreachable();
@@ -319,12 +358,24 @@ void World::generate(int seedValue)
                 maxLevel_ = std::max(maxLevel_, lv);
             }
 
+    int minX = cellsX, maxX = -1, minZ = cellsZ, maxZ = -1;
+    for (int iz = 0; iz < cellsZ; ++iz)
+        for (int ix = 0; ix < cellsX; ++ix)
+            if (isOpen(ix, iz))
+            {
+                minX = std::min(minX, ix);
+                maxX = std::max(maxX, ix);
+                minZ = std::min(minZ, iz);
+                maxZ = std::max(maxZ, iz);
+            }
+
     fogDensity_ = 0.050f + 0.004f * rndf();
 
     std::cout << "[World] seed=" << seed << "  corridors=" << corridorCount_
               << "  branches=" << branchCount_ << "  cells=" << openCount_
               << "  levels=[" << minLevel_ << "," << maxLevel_ << "]"
-              << "  verts=" << vertices_.size() << "  lamps=" << lamps_.size() << "\n";
+              << "  verts=" << vertices_.size() << "  lamps=" << lamps_.size()
+              << "  extent=" << (maxX - minX + 1) << "x" << (maxZ - minZ + 1) << "\n";
 }
 
 // --------------------------------------------------------------------------
@@ -1019,13 +1070,31 @@ void World::buildSpots()
     }
 
     // 2) 最长主走廊的中段
-    int bestRun = -1, bestLen = -1;
+    //     优先挑中段附近有灯的长走廊，避免整段落在两盏灯之间的黑段里
+    int bestRun = -1;
+    float bestScore = -1e9f;
     for (size_t i = 0; i < runs_.size(); ++i)
-        if (!runs_[i].branch && runs_[i].len > bestLen)
+    {
+        if (runs_[i].branch)
+            continue;
+        const Run& r = runs_[i];
+        int mix = r.x0 + DIR_X[r.dir] * (r.len / 2);
+        int miz = r.z0 + DIR_Z[r.dir] * (r.len / 2);
+        glm::vec2 mc = cellCenter(mix, miz);
+        float nearest = 1e9f;
+        for (const auto& lp : lamps_)
         {
-            bestLen = runs_[i].len;
+            float dx = lp.pos.x - mc.x, dz = lp.pos.z - mc.y;
+            nearest = std::min(nearest, std::sqrt(dx * dx + dz * dz));
+        }
+        // 长度重要，但中段是否被灯照到更重要
+        float score = float(r.len) * 1.0f - std::min(nearest, 12.0f) * 2.2f;
+        if (score > bestScore)
+        {
+            bestScore = score;
             bestRun = int(i);
         }
+    }
     if (bestRun >= 0)
     {
         const Run& r = runs_[bestRun];
@@ -1242,6 +1311,8 @@ float World::fogDensityAt(float camY) const
         return fogDensity_ + 0.014f;
     return fogDensity_;
 }
+
+
 
 
 

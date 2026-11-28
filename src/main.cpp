@@ -74,11 +74,11 @@ void framebufferSizeCallback(GLFWwindow* win, int w, int h)
 }
 
 // --------------------------------------------------------------------------
-void drawMinimap(Renderer& r, const World& world, const glm::vec3& camPos, float yawDeg, bool big)
+void drawMinimap(Renderer& r, const World& world, const glm::vec3& camPos, float yawDeg)
 {
     int w = r.width(), h = r.height();
     // 常规尺寸给到接近半屏高，按 M 切换成整幅地图（0.86×屏高）
-    float gridSize = std::min(float(w), float(h)) * (big ? 0.86f : 0.52f);
+    float gridSize = std::min(float(w), float(h)) * 0.285f;
     float header = 22.0f;
     float pad = 6.0f;
     float panelW = gridSize + pad * 2.0f;
@@ -88,12 +88,12 @@ void drawMinimap(Renderer& r, const World& world, const glm::vec3& camPos, float
     float mapY = margin;
 
     glm::vec4 edge(0.60f, 0.56f, 0.34f, 0.85f);
-    glm::vec4 bg(0.035f, 0.035f, 0.030f, big ? 0.90f : 0.78f);
+    glm::vec4 bg(0.035f, 0.035f, 0.030f, 0.78f);
     r.uiRectOutlined(mapX, mapY, panelW, panelH, 2.0f, bg, edge);
 
     // 标题条
     r.uiRect(mapX + 2.0f, mapY + 2.0f, panelW - 4.0f, header - 4.0f, glm::vec4(0.09f, 0.085f, 0.06f, 0.55f));
-    r.uiText(big ? "MAP  FULL" : "MAP", mapX + 8.0f, mapY + 6.0f, 1.55f, glm::vec4(0.88f, 0.83f, 0.55f, 0.92f));
+    r.uiText("MAP", mapX + 8.0f, mapY + 6.0f, 1.55f, glm::vec4(0.88f, 0.83f, 0.55f, 0.92f));
     {
         char buf[48];
         int  ix = world.worldToCell(camPos.x, camPos.z).x;
@@ -169,7 +169,7 @@ void drawHud(Renderer& r, const World& world, const glm::vec3& camPos, float yaw
     r.uiText(l3, 22.0f, 18.0f + 22.0f * s, s * 0.85f, dim);
 
     // 底部操作提示
-    r.uiText("WASD MOVE   SHIFT RUN   MOUSE LOOK   M MAP   F2 THEME   F12 SHOT   R REBUILD   ESC EXIT",
+    r.uiText("WASD MOVE   SHIFT RUN   MOUSE LOOK   -/+ SENS   F2 THEME   F12 SHOT   R REBUILD   ESC EXIT",
              22.0f, float(r.height()) - 26.0f, 1.9f, glm::vec4(0.82f, 0.78f, 0.58f, 0.70f));
 
     // 右下角一行小字：当前主题与曝光，说明这是 HDR + 后期的画面
@@ -191,7 +191,6 @@ struct App
     glm::vec3 pos = glm::vec3(0.0f);
     float    yaw = 0.0f, pitch = 0.0f;      // 当前（平滑后）的视角
     float    yawT = 0.0f, pitchT = 0.0f;    // 鼠标累加出来的目标视角
-    bool     bigMap = false;
     float    velF = 0.0f, velR = 0.0f;
     float    bobPhase = 0.0f;
     bool     cursorCaptured = true;
@@ -220,7 +219,7 @@ int main(int argc, char** argv)
     std::string shotDir   = "screenshots";
     int         winW = 1600, winH = 900;
     int         theme = 1;              // 0 = 后室，1 = 密林（默认）
-    float       sens  = 0.09f;          // 度 / 像素
+    float       sens  = 0.032f;          // 度 / 像素
 
     for (int i = 1; i < argc; ++i)
     {
@@ -249,7 +248,7 @@ int main(int argc, char** argv)
             std::cout << "Sublevel Zero\n"
                          "  --seed <n>          指定随机种子\n"
                          "  --theme <name>      forest（默认）| backrooms\n"
-                         "  --sens <deg/px>     鼠标灵敏度，默认 0.09\n"
+                         "  --sens <deg/px>     鼠标灵敏度，默认 0.032\n"
                          "  --shots [dir]       巡场截图模式（无交互，输出 8 张 PNG 后退出）\n"
                          "  --size <WxH>        窗口尺寸，默认 1600x900\n";
             return 0;
@@ -328,7 +327,7 @@ int main(int argc, char** argv)
 
             app.renderer.uiClear();
             drawHud(app.renderer, app.world, app.pos, app.yaw, 60.0f, 1.30f, theme);
-            drawMinimap(app.renderer, app.world, app.pos, app.yaw, false);
+            drawMinimap(app.renderer, app.world, app.pos, app.yaw);
             app.renderer.drawUi();
 
             std::string path = shotDir + "/" + spot.id + ".png";
@@ -358,7 +357,8 @@ int main(int argc, char** argv)
     float  shownFps = 60.0f;
     float  shownX = app.pos.x, shownY = app.pos.y, shownZ = app.pos.z;
     bool   escPrev = false;
-    bool   f12Prev = false, rPrev = false, f2Prev = false, mPrev = false;
+    bool   f12Prev = false, rPrev = false, f2Prev = false;
+    bool   sensDownPrev = false, sensUpPrev = false;
 
     while (!glfwWindowShouldClose(window))
     {
@@ -414,17 +414,28 @@ int main(int argc, char** argv)
             glfwGetCursorPos(window, &lastMouseX, &lastMouseY);
         }
 
+        // 灵敏度微调：- 降 25%，= 升 25%（不用重开程序）
+        bool sensDown = glfwGetKey(window, GLFW_KEY_MINUS) == GLFW_PRESS;
+        bool sensUp   = glfwGetKey(window, GLFW_KEY_EQUAL) == GLFW_PRESS;
+        if (sensDown && !sensDownPrev)
+        {
+            sens = std::max(0.006f, sens * 0.75f);
+            std::cout << "[Input] sensitivity = " << sens << " deg/px\n";
+        }
+        if (sensUp && !sensUpPrev)
+        {
+            sens = std::min(0.120f, sens * 1.25f);
+            std::cout << "[Input] sensitivity = " << sens << " deg/px\n";
+        }
+        sensDownPrev = sensDown;
+        sensUpPrev   = sensUp;
+
         // F2 在“密林 / 后室”两种主题之间切换
         bool f2 = glfwGetKey(window, GLFW_KEY_F2) == GLFW_PRESS;
         if (f2 && !f2Prev)
             app.renderer.setTheme(app.renderer.theme() == 0 ? 1 : 0);
         f2Prev = f2;
 
-        // M 键：半屏地图 / 整幅地图
-        bool mKey = glfwGetKey(window, GLFW_KEY_M) == GLFW_PRESS;
-        if (mKey && !mPrev)
-            app.bigMap = !app.bigMap;
-        mPrev = mKey;
 
         if (app.cursorCaptured)
         {
@@ -445,7 +456,7 @@ int main(int argc, char** argv)
 
         // ---- 视角平滑：目标角以 45 毫秒的时间常数逼近，抵消帧时间抖动与指针突跳 ----
         {
-            float k = 1.0f - std::exp(-dt / 0.045f);
+            float k = 1.0f - std::exp(-dt / 0.020f);
             float dyaw = app.yawT - app.yaw;
             if (dyaw > 180.0f)  dyaw -= 360.0f;
             if (dyaw < -180.0f) dyaw += 360.0f;
@@ -523,10 +534,10 @@ int main(int argc, char** argv)
             titleTimer = 0.0;
             char title[256];
             std::snprintf(title, sizeof(title),
-                          "Sublevel Zero  |  %s  |  FPS %.0f  |  POS %.2f, %.2f, %.2f  |  SEED %d  |  RES %d%%",
+                          "Sublevel Zero  |  %s  |  FPS %.0f  |  POS %.2f, %.2f, %.2f  |  SEED %d  |  RES %d%%  |  SENS %.3f",
                           app.renderer.theme() == 0 ? "BACKROOMS" : "FOREST",
                           fpsAvg, app.camera.Position.x, app.camera.Position.y, app.camera.Position.z, app.seed,
-                          int(app.renderer.renderScale() * 100.0f + 0.5f));
+                          int(app.renderer.renderScale() * 100.0f + 0.5f), sens);
             glfwSetWindowTitle(window, title);
         }
 
@@ -566,7 +577,7 @@ int main(int argc, char** argv)
 
         app.renderer.uiClear();
         drawHud(app.renderer, app.world, glm::vec3(shownX, shownY, shownZ), app.camera.Yaw, shownFps, 1.30f, app.renderer.theme());
-        drawMinimap(app.renderer, app.world, app.camera.Position, app.camera.Yaw, app.bigMap);
+        drawMinimap(app.renderer, app.world, app.camera.Position, app.camera.Yaw);
         app.renderer.drawUi();
 
         glfwSwapBuffers(window);
@@ -577,4 +588,9 @@ int main(int argc, char** argv)
     glfwTerminate();
     return 0;
 }
+
+
+
+
+
 

@@ -255,7 +255,7 @@ void Renderer::drawWorld(const World& world, const glm::mat4& viewProj,
     }
     else
     {
-        worldShader_->setFloat("uAmbient", 0.360f);
+        worldShader_->setFloat("uAmbient", 0.450f);
         worldShader_->setVec3("uAmbTint", glm::vec3(0.62f, 0.70f, 0.56f));
         worldShader_->setVec3("uFogColor", glm::vec3(baseFog * 0.60f, baseFog * 0.70f, baseFog * 0.50f));
     }
@@ -512,4 +512,5 @@ bool Renderer::capturePng(const std::string& path)
     glReadPixels(0, 0, width_, height_, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     return minipng::writeRGBA(path, pixels.data(), width_, height_, true);
 }
+
 

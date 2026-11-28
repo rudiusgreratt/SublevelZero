@@ -367,7 +367,7 @@ void main()
             float d    = length(uCamPos - vPos);
             float fogT = 1.0 - exp(-pow(d * uFogDensity, 2.0));
             // 贴脸的薄片会糊成一团白雾，近处淡出，只留下远处的柱形
-            float nearFade = smoothstep(2.0, 6.5, d);
+            float nearFade = smoothstep(4.5, 12.0, d);
             float s    = up * edge * dust * 0.62 * nearFade;
             FragColor  = vec4(sunC * s * (1.0 - fogT * 0.55), 1.0);
             return;
@@ -484,6 +484,8 @@ void main()
 
     FragColor = vec4(col, 1.0);
 }
+
+
 
 
 
