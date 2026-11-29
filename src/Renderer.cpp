@@ -244,6 +244,13 @@ void Renderer::drawWorld(const World& world, const glm::mat4& viewProj,
     worldShader_->setVec3("uCamPos", camPos);
     worldShader_->setFloat("uTime", float(time));
     worldShader_->setFloat("uFogDensity", fogDensity);
+    // 线性雾的起止距离按密度反推：密度 0.05 时约 1.2 米起、35 米到头，
+    // 与指数平方雾在半程处的浓度大体对齐，切换时只是曲线形状变化，不是整幅变灰。
+    float fogNear = 0.06f / std::max(0.004f, fogDensity);
+    float fogFar  = 1.75f / std::max(0.004f, fogDensity);
+    worldShader_->setInt("uFogMode", fogMode_);
+    worldShader_->setFloat("uFogNear", fogNear);
+    worldShader_->setFloat("uFogFar", fogFar);
     worldShader_->setInt("uTheme", theme_);
 
     float baseFog = std::min(0.36f, 0.02f + fogDensity * 2.0f);

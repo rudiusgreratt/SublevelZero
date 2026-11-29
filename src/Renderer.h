@@ -54,6 +54,10 @@ public:
     void setTheme(int t) { theme_ = t; }
     int  theme() const { return theme_; }
 
+    // 雾模型：0 = 线性雾，1 = 指数雾，2 = 指数平方雾（默认）
+    void setFogMode(int m) { fogMode_ = m; }
+    int  fogMode() const { return fogMode_; }
+
     // 动态分辨率：场景以 renderScale 倍渲染，再在后期的全屏三角里线性放大
     void  setRenderScale(float s);
     float renderScale() const { return renderScale_; }
@@ -96,6 +100,7 @@ private:
     int sceneW_ = 0, sceneH_ = 0;      // 实际渲染尺寸（动态分辨率）
     float renderScale_ = 1.0f;
     int theme_ = 0;
+    int fogMode_ = 2;     // 0 = 线性，1 = 指数，2 = 指数平方（默认）
     int drawCalls_ = 0;
     int debugMode_ = 0;   // 环境变量 SZ_DEBUG=1 时按材质着色，便于排查几何
     bool ready_ = false;

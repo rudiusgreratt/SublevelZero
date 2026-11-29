@@ -144,8 +144,13 @@ void drawMinimap(Renderer& r, const World& world, const glm::vec3& camPos, float
 }
 
 // --------------------------------------------------------------------------
+const char* fogModeName(int m)
+{
+    return m == 0 ? "LINEAR" : (m == 1 ? "EXP" : "EXP2");
+}
+
 void drawHud(Renderer& r, const World& world, const glm::vec3& camPos, float yaw,
-             float fps, float exposureHint, int theme)
+             float fps, float exposureHint, int theme, int fogMode)
 {
     float s = 2.6f;
     glm::vec4 c(0.95f, 0.92f, 0.71f, 0.92f);
@@ -174,9 +179,11 @@ void drawHud(Renderer& r, const World& world, const glm::vec3& camPos, float yaw
 
     // 右下角一行小字：当前主题与曝光，说明这是 HDR + 后期的画面
     char exp[64];
-    std::snprintf(exp, sizeof(exp), "%s  EXP %.2f", theme == 0 ? "BACKROOMS" : "FOREST", exposureHint);
+    std::snprintf(exp, sizeof(exp), "%s  FOG %s  EXP %.2f",
+                  theme == 0 ? "BACKROOMS" : "FOREST", fogModeName(fogMode), exposureHint);
     float tw = r.uiTextWidth(exp, 1.5f);
-    r.uiText(exp, float(r.width()) - 20.0f - tw, float(r.height()) - 22.0f, 1.5f,
+    // 放在操作提示的上一行右对齐，窗口变窄时也不会和提示文字撞在一起
+    r.uiText(exp, float(r.width()) - 20.0f - tw, float(r.height()) - 50.0f, 1.5f,
              glm::vec4(0.65f, 0.62f, 0.48f, 0.55f));
 
     (void)yaw;
@@ -219,6 +226,7 @@ int main(int argc, char** argv)
     std::string shotDir   = "screenshots";
     int         winW = 1600, winH = 900;
     int         theme = 1;              // 0 = 后室，1 = 密林（默认）
+    int         fogMode = 2;            // 0 = 线性雾，1 = 指数雾，2 = 指数平方雾（默认）
     float       sens  = 0.032f;          // 度 / 像素
 
     for (int i = 1; i < argc; ++i)
@@ -237,6 +245,13 @@ int main(int argc, char** argv)
             std::string t = argv[++i];
             theme = (t == "backrooms" || t == "0") ? 0 : 1;
         }
+        else if (a == "--fog" && i + 1 < argc)
+        {
+            std::string m = argv[++i];
+            if (m == "linear" || m == "0")      fogMode = 0;
+            else if (m == "exp" || m == "1")    fogMode = 1;
+            else                                 fogMode = 2;
+        }
         else if (a == "--sens" && i + 1 < argc)
             sens = float(atof(argv[++i]));
         else if (a == "--size" && i + 1 < argc)
@@ -248,6 +263,7 @@ int main(int argc, char** argv)
             std::cout << "Sublevel Zero\n"
                          "  --seed <n>          指定随机种子\n"
                          "  --theme <name>      forest（默认）| backrooms\n"
+                         "  --fog <model>       exp2（默认）| exp | linear\n"
                          "  --sens <deg/px>     鼠标灵敏度，默认 0.032\n"
                          "  --shots [dir]       巡场截图模式（无交互，输出 8 张 PNG 后退出）\n"
                          "  --size <WxH>        窗口尺寸，默认 1600x900\n";
@@ -301,6 +317,7 @@ int main(int argc, char** argv)
     glfwGetFramebufferSize(window, &fbw, &fbh);
     app.renderer.resize(fbw, fbh);
     app.renderer.setTheme(theme);
+    app.renderer.setFogMode(fogMode);
     app.renderer.uploadWorld(app.world);
     glfwSetWindowUserPointer(window, &app.renderer);
     glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
@@ -326,7 +343,7 @@ int main(int argc, char** argv)
             app.renderer.endSceneAndPost(4.0, 1.30f, 0.42f, 0.042f, 0.85f);
 
             app.renderer.uiClear();
-            drawHud(app.renderer, app.world, app.pos, app.yaw, 60.0f, 1.30f, theme);
+            drawHud(app.renderer, app.world, app.pos, app.yaw, 60.0f, 1.30f, theme, fogMode);
             drawMinimap(app.renderer, app.world, app.pos, app.yaw);
             app.renderer.drawUi();
 
@@ -576,7 +593,8 @@ int main(int argc, char** argv)
         app.renderer.endSceneAndPost(now, 1.30f, 0.42f, 0.042f, 0.85f);
 
         app.renderer.uiClear();
-        drawHud(app.renderer, app.world, glm::vec3(shownX, shownY, shownZ), app.camera.Yaw, shownFps, 1.30f, app.renderer.theme());
+        drawHud(app.renderer, app.world, glm::vec3(shownX, shownY, shownZ), app.camera.Yaw, shownFps, 1.30f,
+                app.renderer.theme(), fogMode);
         drawMinimap(app.renderer, app.world, app.camera.Position, app.camera.Yaw);
         app.renderer.drawUi();
 

@@ -17,6 +17,20 @@ uniform vec3  uCamPos;
 uniform float uTime;
 uniform vec3  uFogColor;
 uniform float uFogDensity;
+uniform int   uFogMode;     // 0 = 线性雾，1 = 指数雾，2 = 指数平方雾（默认）
+uniform float uFogNear;     // 线性雾的起点，米
+uniform float uFogFar;      // 线性雾的终点，米
+
+// 距离 -> 雾浓度（0 无雾，1 完全被雾吃掉）。三种模型共用这一个入口，
+// 场景、光柱薄片与地面光斑都按同一份浓度衰减，切换模式时不会出现"几何与空气对不上"。
+float fogAmount(float d)
+{
+    if (uFogMode == 0)
+        return clamp((d - uFogNear) / max(0.001, uFogFar - uFogNear), 0.0, 1.0);
+    if (uFogMode == 1)
+        return 1.0 - exp(-max(d, 0.0) * uFogDensity);
+    return 1.0 - exp(-pow(max(d, 0.0) * uFogDensity, 2.0));
+}
 uniform float uAmbient;
 
 uniform int   uLightCount;
@@ -380,7 +394,7 @@ void main()
             float dap  = 0.50 + 0.50 * vnoise(vUV * 4.0 + 2.0);
             float d    = length(uCamPos - vPos);
             float sg   = edge * dap * 0.45 * smoothstep(0.5, 3.6, d);
-            float fogT = 1.0 - exp(-pow(d * uFogDensity, 2.0));
+            float fogT = fogAmount(d);
             FragColor  = vec4(vec3(1.0, 0.80, 0.46) * sg * (1.0 - fogT * 0.55), 1.0);
             return;
         }
@@ -477,10 +491,10 @@ void main()
         return;
     }
 
-    // 雾：指数雾（exp2），墙角的密度由 CPU 每帧给出
+    // 雾：线性 / 指数 / 指数平方三种模型，密度与远近由 CPU 每帧给出
     float d = length(uCamPos - vPos);
-    float fog = 1.0 - exp(-pow(d * uFogDensity, 2.0));
-    vec3 col = mix(lit, uFogColor, clamp(fog, 0.0, 1.0));
+    float fog = clamp(fogAmount(d), 0.0, 1.0);
+    vec3 col = mix(lit, uFogColor, fog);
 
     FragColor = vec4(col, 1.0);
 }
