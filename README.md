@@ -13,6 +13,17 @@
 
 ![入口走廊](docs/images/01_entrance.jpg)
 
+## 直接运行（Windows 64 位，免编译）
+
+不想编译的话，打开本仓库右侧的 **Releases**（或直接进 [Releases](../../releases/latest)），
+下载 `SublevelZero-win64.zip` → 解压 → 双击里面的 `SublevelZero.exe` 即可。
+
+- 压缩包里是 `SublevelZero.exe`、`shaders/`（运行时读盘的着色器）和 `docs/` 里的说明文档；
+- exe 已静态链接 C 运行时，不依赖 VC++ 可再发行组件，也不需要显卡驱动以外的任何东西（需支持 OpenGL 3.3）；
+- `SublevelZero.exe` 必须和 `shaders/` 保持在同一目录，只拷 exe 出去会报着色器加载失败。
+
+源码构建见下方「构建」一节。
+
 ## 特性
 
 - **程序化布局**：41 × 41 格的场地（约 156 × 156 米的可生长范围），以“长走廊段”为基本单位
